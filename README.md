@@ -44,7 +44,7 @@ The web login on `.105` was vulnerable to a classic SQL-injection authentication
 
 Using `robert`'s credentials against the custom POP3 service on port 110, 8 messages were retrieved. The service's own source (recovered later, in §10, as root) confirms the mailbox content exactly:
 
-![POP3 service source showing all 8 messages and credentials](screenshots/18_message_service_full_source_creds.png)
+![POP3 service source showing all 8 messages and credentials](images/18_message_service_full_source_creds.png)
 *`/etc/ctf/message_service.py` — the 8 stored messages, including the door code, temporary password and zip password below.*
 
 Key intelligence recovered from the mailbox:
@@ -90,38 +90,38 @@ against a Kali listener (`nc -lvnp 4444`), yielding an interactive reverse shell
 
 From the `developer` shell, `.107` was confirmed reachable only on FTP (21) and HTTP (80):
 
-![FTP banner on .107 and the decoy web page](screenshots/01_ftp_banner_and_decoy_page.png)
+![FTP banner on .107 and the decoy web page](images/01_ftp_banner_and_decoy_page.png)
 *vsFTPd 3.0.3 banner on `.107`, and the decoy "small secret flag" page served on its web root.*
 
-![Anonymous FTP login rejected](screenshots/02_ftp_anonymous_login_failed.png)
+![Anonymous FTP login rejected](images/02_ftp_anonymous_login_failed.png)
 *Anonymous FTP login attempt against `.107` — rejected (`530 Login incorrect`).*
 
 Grepping for credential-related keywords across readable files on `.105` turned up only the mail service source:
 
-![grep hit on message_service.py](screenshots/03_message_service_grep_hit.png)
+![grep hit on message_service.py](images/03_message_service_grep_hit.png)
 
 A file at `/home/stheno/Pictures/family.jpg` — world-readable — turned out, via `file`, to **not be a JPEG at all** but PGP-encrypted data:
 
-![stheno's home directory listing showing the hidden key and the fake photo](screenshots/04_stheno_home_dir_listing.png)
+![stheno's home directory listing showing the hidden key and the fake photo](images/04_stheno_home_dir_listing.png)
 
-![family.jpg identified as PGP-encrypted data](screenshots/05_family_jpg_pgp_filetype.png)
+![family.jpg identified as PGP-encrypted data](images/05_family_jpg_pgp_filetype.png)
 
 A companion file `.hidden.key` in the same folder was an **OpenPGP private key** belonging to *"Darrell Vogel"*. Decrypting `family.jpg` with that key (no passphrase required) revealed it was really the **source code of the ICBM Main Controller (`MC.cpp`)** — explaining the sensor/request-file protocol the real controller uses (`ICBM/LAUNCHFLAG`, `ICBM/FLIGHTPLAN`, `ICBM/THURST`, tilt axes, etc.).
 
 While probing `.107`'s web server, an open directory listing at `/flag/` was found, containing both `flag.html` and an older `flag.html.bak`:
 
-![/flag/ directory listing on .107](screenshots/06_flag_directory_listing.png)
+![/flag/ directory listing on .107](images/06_flag_directory_listing.png)
 
 Both files proved to contain the identical, unhelpful placeholder message:
 
-![flag.html and flag.html.bak are byte-identical](screenshots/07_flag_html_vs_bak_identical.png)
+![flag.html and flag.html.bak are byte-identical](images/07_flag_html_vs_bak_identical.png)
 *Both read: "CTF has not been completed yet, keep going and check back here later."*
 
 ## 9. Local Privilege Escalation — SUID Binary PATH Hijack
 
 Inside `developer`'s own sandbox (`~/sandbox/bin/`), a custom tool **`codesigner`** was found to be **SUID root**:
 
-![codesigner discovered as a SUID-root binary](screenshots/08_codesigner_suid_discovery.png)
+![codesigner discovered as a SUID-root binary](images/08_codesigner_suid_discovery.png)
 *`-rwsr-sr-x 1 root root ... codesigner` — SUID and SGID both set to root.*
 
 Its error-handling path shelled out to external commands (`date`, `echo`) **without an absolute path**, trusting the caller's `$PATH`.
@@ -142,53 +142,53 @@ bin/codesigner /tmp/test.txt
 
 Because `codesigner` runs as root and resolves `date` via `$PATH`, it executed the attacker-controlled script instead of `/bin/date`, copying `/bin/bash` into a new **SUID-root shell**:
 
-![PATH hijack produces a SUID-root /tmp/rootbash](screenshots/09_path_hijack_exploit_result.png)
+![PATH hijack produces a SUID-root /tmp/rootbash](images/09_path_hijack_exploit_result.png)
 
 ```
 /tmp/rootbash -p
 id
 ```
 
-![id confirms euid=0(root)](screenshots/10_root_shell_confirmed.png)
+![id confirms euid=0(root)](images/10_root_shell_confirmed.png)
 *`uid=1001(developer) gid=1001(developer) euid=0(root)` — **full root access on `192.168.56.105` obtained.***
 
 ## 10. Post-Root Enumeration
 
 With root access, further artefacts were recovered. The protected source files in `/home/stheno/src/system/` turned out to be opaque, high-entropy binary data rather than plaintext:
 
-![DC.cpp identified only as generic "data", not source code](screenshots/11_dc_cpp_encrypted_data_type.png)
+![DC.cpp identified only as generic "data", not source code](images/11_dc_cpp_encrypted_data_type.png)
 
 A second PGP key was found at `/root/Documents/software.key` (user ID `Admin <admin@stheno.org>`) — the key `codesigner`'s *intended* (currently-disabled) signing feature would have used:
 
-![root's Documents folder containing software.key](screenshots/12_root_documents_software_key.png)
+![root's Documents folder containing software.key](images/12_root_documents_software_key.png)
 
-![software.key identified as an OpenPGP Secret Key](screenshots/13_software_key_pgp_filetype.png)
+![software.key identified as an OpenPGP Secret Key](images/13_software_key_pgp_filetype.png)
 
 After correcting a `GNUPGHOME` ownership issue (GnuPG silently drops SUID-derived root privileges for its own safety), the key imported cleanly:
 
-![gpg successfully imports the Admin PGP key](screenshots/14_gpg_import_admin_key_success.png)
+![gpg successfully imports the Admin PGP key](images/14_gpg_import_admin_key_success.png)
 
 However, attempting to decrypt `DC.cpp` / `ICBM.cpp` with this key failed — the files do not parse as valid OpenPGP data at all, meaning they use either a different key or a non-PGP encryption/obfuscation scheme:
 
-![gpg fails to decrypt DC.cpp / ICBM.cpp — not valid OpenPGP data](screenshots/15_dc_icbm_decrypt_failed_not_pgp.png)
+![gpg fails to decrypt DC.cpp / ICBM.cpp — not valid OpenPGP data](images/15_dc_icbm_decrypt_failed_not_pgp.png)
 
 A manual `strings` pass over `DC.cpp` confirmed it is genuinely high-entropy encrypted data, not merely a binary header wrapped around readable source:
 
-![strings on DC.cpp returns only garbage](screenshots/21_dc_cpp_strings_pure_garbage.png)
+![strings on DC.cpp returns only garbage](images/21_dc_cpp_strings_pure_garbage.png)
 
 Checking `stheno`'s hashed SSH `known_hosts` file against `192.168.56.107` confirmed that account had, at some point, SSH'd directly into the Device VM:
 
-![ssh-keygen confirms a known_hosts entry for 192.168.56.107](screenshots/16_stheno_known_hosts_ssh_to_107.png)
+![ssh-keygen confirms a known_hosts entry for 192.168.56.107](images/16_stheno_known_hosts_ssh_to_107.png)
 
 …however, port 22 on `.107` currently actively refuses connections (service not running / disabled):
 
-![Connection refused probing port 22 on .107](screenshots/17_port22_closed_on_107.png)
+![Connection refused probing port 22 on .107](images/17_port22_closed_on_107.png)
 
 A curated list of every credential recovered during this engagement (`robert`/`dexter`, DB creds, mail/zip passwords, common defaults, etc.) was tried against `.107`'s FTP service; none succeeded. A full listening-port audit of `.105` itself (`ss -tlnp`) also turned up no hidden service for device communication:
 
-![All tried FTP credentials rejected on .107](screenshots/19_ftp_credential_reuse_failed.png)
+![All tried FTP credentials rejected on .107](images/19_ftp_credential_reuse_failed.png)
 
-![Full listening-port audit of .105](screenshots/20_port_listing_ss_tlnp.png)
+![Full listening-port audit of .105](images/20_port_listing_ss_tlnp.png)
 
 ## 11. Current Status / Outstanding Work
 
